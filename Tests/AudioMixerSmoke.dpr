@@ -111,6 +111,16 @@ begin
     FeedSine(M, 20, 1000, A, A);
     Check(Near(M.Integrated, -23, 0.15), Format('relative gate: %.2f LUFS (-23)', [M.Integrated]));
 
+    // The display peak follows within 50 ms; the window peak holds the loud part for 300 ms.
+    M.Reset;
+    FeedSine(M, 0.5, 1000, Power(10, -6 / 20), Power(10, -6 / 20));
+    Check(Near(M.FastPeakDb[0], -6, 0.05), Format('fast peak while loud: %.2f dBFS', [M.FastPeakDb[0]]));
+    FeedSine(M, 0.06, 1000, Power(10, -40 / 20), Power(10, -40 / 20));
+    Check(Near(M.FastPeakDb[0], -40, 0.1) AND Near(M.PeakDb[0], -6, 0.05),
+      Format('60 ms later: fast peak %.2f (-40), window peak %.2f (-6) dBFS', [M.FastPeakDb[0], M.PeakDb[0]]));
+    M.Reset;
+    Check(IsInfinite(M.FastPeakDb[1]), 'fast peak cleared by Reset');
+
     // Full scale clips.
     M.Reset;
     FeedSine(M, 1, 1000, 1.2, 0);

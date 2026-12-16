@@ -61,6 +61,8 @@ type
 
   TAudioMeterSnapshot = record
     PeakDb: array[0..1] of Double;
+    // The last 50 ms (TAudioMeter.FastPeakDb): for meters on screen.
+    FastPeakDb: array[0..1] of Double;
     RmsDb: array[0..1] of Double;
     Momentary: Double;
     ShortTerm: Double;
@@ -256,6 +258,7 @@ begin
   for C:=0 to Min(AMeter.Channels, 2) - 1 do
   begin
     Result.PeakDb[C]:=AMeter.PeakDb[C];
+    Result.FastPeakDb[C]:=AMeter.FastPeakDb[C];
     Result.RmsDb[C]:=AMeter.RmsDb[C];
   end;
   Result.Momentary:=AMeter.Momentary;

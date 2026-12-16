@@ -50,6 +50,11 @@ type
     FGatedCount: Integer;
     FClipped: Int64;
     FFrames: Int64;
+    // Display peak: 10 ms tiles, the newest FAST_TILES kept (newest at FFastHead - 1).
+    FFastFrames, FFastFill, FFastHead: Integer;
+    FFastCurrent: array of Double;
+    FFastRing: array of array of Double;
+    function GetFastPeakDb(AChannel: Integer): Double;
     procedure FinishSubBlock;
     function RingSum(ABlocks: Integer): Double;
     function GetPeak(AChannel: Integer): Double;
@@ -69,6 +74,9 @@ type
     property PeakDb[AChannel: Integer]: Double read GetPeakDb;
     // Unweighted RMS over the window in dBFS (a full-scale sine reads -3.01).
     property RmsDb[AChannel: Integer]: Double read GetRmsDb;
+    // Sample peak over the last 50 ms, for meters drawn many times a second (the window peak
+    // moves in 100 ms steps). dBFS.
+    property FastPeakDb[AChannel: Integer]: Double read GetFastPeakDb;
     // LUFS.
     property Momentary: Double read GetMomentary;
     property ShortTerm: Double read GetShortTerm;
@@ -88,6 +96,8 @@ implementation
 
 const
   SUB_BLOCK_MS = 100;
+  FAST_TILE_MS = 10;
+  FAST_TILES = 5;          // 50 ms
   MOMENTARY_BLOCKS = 4;    // 400 ms
   SHORT_TERM_BLOCKS = 30;  // 3 s
   ABSOLUTE_GATE = -70.0;
@@ -170,6 +180,11 @@ begin
   SetLength(FZ2, AChannels);
   SetLength(FBlockSquare, AChannels);
   SetLength(FBlockPeak, AChannels);
+  FFastFrames:=Max(1, ASampleRate * FAST_TILE_MS DIV 1000);
+  SetLength(FFastCurrent, AChannels);
+  SetLength(FFastRing, FAST_TILES);
+  for I:=0 to High(FFastRing) do
+    SetLength(FFastRing[I], AChannels);
   SetLength(FRingWeighted, Max(SHORT_TERM_BLOCKS, FWindowBlocks));
   SetLength(FRingSquare, Length(FRingWeighted));
   SetLength(FRingPeak, Length(FRingWeighted));
@@ -190,7 +205,12 @@ begin
     FX1[C]:=0; FX2[C]:=0; FY1[C]:=0; FY2[C]:=0; FZ1[C]:=0; FZ2[C]:=0;
     FBlockSquare[C]:=0;
     FBlockPeak[C]:=0;
+    FFastCurrent[C]:=0;
+    for I:=0 to High(FFastRing) do
+      FFastRing[I][C]:=0;
   end;
+  FFastFill:=0;
+  FFastHead:=0;
   for I:=0 to High(FRingWeighted) do
   begin
     FRingWeighted[I]:=0;
@@ -227,6 +247,8 @@ begin
         Inc(FClipped);
       if Abs(X) > FBlockPeak[C] then
         FBlockPeak[C]:=Abs(X);
+      if Abs(X) > FFastCurrent[C] then
+        FFastCurrent[C]:=Abs(X);
       FBlockSquare[C]:=FBlockSquare[C] + X * X;
       // Shelf, then high-pass.
       Y:=FShelf.B0 * X + FShelf.B1 * FX1[C] + FShelf.B2 * FX2[C] - FShelf.A1 * FY1[C] - FShelf.A2 * FY2[C];
@@ -242,6 +264,17 @@ begin
     Inc(FBlockFill);
     if FBlockFill = FSubBlockFrames then
       FinishSubBlock;
+    Inc(FFastFill);
+    if FFastFill = FFastFrames then
+    begin
+      for C:=0 to FChannels - 1 do
+      begin
+        FFastRing[FFastHead][C]:=FFastCurrent[C];
+        FFastCurrent[C]:=0;
+      end;
+      FFastHead:=(FFastHead + 1) MOD FAST_TILES;
+      FFastFill:=0;
+    end;
   end;
   Inc(FFrames, AFrames);
 end;
@@ -300,6 +333,17 @@ begin
     Index:=(FRingHead - I + Length(FRingWeighted)) MOD Length(FRingWeighted);
     Result:=Max(Result, FRingPeak[Index][AChannel]);
   end;
+end;
+
+function TAudioMeter.GetFastPeakDb(AChannel: Integer): Double;
+var
+  I: Integer;
+  Peak: Double;
+begin
+  Peak:=FFastCurrent[AChannel];
+  for I:=0 to FAST_TILES - 1 do
+    Peak:=Max(Peak, FFastRing[I][AChannel]);
+  Result:=AudioLinearToDb(Peak);
 end;
 
 function TAudioMeter.GetPeakDb(AChannel: Integer): Double;
