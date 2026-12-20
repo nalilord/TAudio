@@ -92,6 +92,8 @@ type
     FActiveGain: Double;
     FBalance: Double;
     FBusMask: Cardinal;
+    FBusGain, FLastBusGain: array[0..AUDIO_MIXER_MAX_BUSES-1] of Double;
+    FLastMask: Cardinal;
     // Gains last applied, for the ramp.
     FAppliedLeft, FAppliedRight: Double;
     FMeter: TAudioMeter;
@@ -172,6 +174,9 @@ type
     property ActiveGain: Double read GetActiveGain write SetActiveGain;
     // 0 = left only, 0.5 = centre, 1 = right only.
     property Balance: Double read GetBalance write SetBalance;
+    // Change the first Length(AGains) sends together at a block boundary.
+    // Other buses (for example a private monitor) keep their routing.
+    procedure SetBusSends(AMask: Cardinal; const AGains: array of Double);
     property BusMask: Cardinal read GetBusMask write SetBusMask;
     // Post-fader meter; read it on the mixing thread.
     property Meter: TAudioMeter read FMeter;
@@ -270,6 +275,7 @@ end;
 { TAudioMixerInput }
 
 constructor TAudioMixerInput.Create(AMixer: TAudioMixer; const AName: string; ABufferFrames: Integer);
+var B: Integer;
 begin
   inherited Create;
   FMixer:=AMixer;
@@ -281,6 +287,7 @@ begin
   FActiveGain:=1;
   FBalance:=0.5;
   FBusMask:=1;
+  for B:=0 to High(FBusGain) do FBusGain[B]:=1;
   FAppliedLeft:=-1;
   FAppliedRight:=-1;
   FMeter:=TAudioMeter.Create(AMixer.SampleRate, AMixer.Channels);
@@ -402,6 +409,28 @@ begin
   FLock.Acquire;
   try
     FBalance:=EnsureRange(AValue, 0, 1);
+  finally
+    FLock.Release;
+  end;
+end;
+
+procedure TAudioMixerInput.SetBusSends(AMask: Cardinal; const AGains: array of Double);
+var
+  B: Integer;
+  Mask: Cardinal;
+begin
+  if Length(AGains)>FMixer.BusCount then raise EArgumentException.Create('Too many bus gains');
+  Mask:=0;
+  for B:=0 to High(AGains) do
+  begin
+    if IsNan(AGains[B]) or IsInfinite(AGains[B]) or (AGains[B]<0) then
+      raise EArgumentException.Create('Invalid bus gain');
+    Mask:=Mask or (Cardinal(1) shl B);
+  end;
+  FLock.Acquire;
+  try
+    for B:=0 to High(AGains) do FBusGain[B]:=AGains[B];
+    FBusMask:=(FBusMask and not Mask) or (AMask and Mask);
   finally
     FLock.Release;
   end;
@@ -617,6 +646,7 @@ begin
     FEndFrame:=0;
     FMixedUntil:=0;
     FMixStarted:=False;
+    FLastMask:=0;
     FAppliedLeft:=-1;
     FAppliedRight:=-1;
     FPreparedBlock:=-1;
@@ -894,7 +924,7 @@ procedure TAudioMixer.Mix(AStartFrame: Int64; AFrames: Integer);
 var
   I, B, F, C: Integer;
   Input: TAudioMixerInput;
-  Gain, Balance, Left, Right, L0, R0, GL, GR, T: Double;
+  Gain, Balance, Left, Right, L0, R0, GL, GR, T, Send, Start, Delta: Double;
   Mask: Cardinal;
   Muted: Boolean;
   P: PSingle;
@@ -962,8 +992,26 @@ begin
         Input.FMeter.Process(@Input.FScratch[0], AFrames);
         for B:=0 to FBusCount - 1 do
           if (Mask AND (Cardinal(1) SHL B)) <> 0 then
-            for F:=0 to AFrames * FChannels - 1 do
-              FBus[B][F]:=FBus[B][F] + Input.FScratch[F];
+          begin
+            Send:=Input.FBusGain[B];
+            Start:=Input.FLastBusGain[B];
+            if (Input.FLastMask and (Cardinal(1) shl B))=0 then Start:=Send;
+            Input.FLastBusGain[B]:=Send;
+            if (Start=1) and (Send=1) then
+              for F:=0 to AFrames * FChannels - 1 do
+                FBus[B][F]:=FBus[B][F] + Input.FScratch[F]
+            else
+            begin
+              Delta:=(Send-Start)/AFrames;
+              for F:=0 to AFrames-1 do
+              begin
+                Start:=Start+Delta;
+                for C:=F*FChannels to (F+1)*FChannels-1 do
+                  FBus[B][C]:=FBus[B][C]+Input.FScratch[C]*Start;
+              end;
+            end;
+          end;
+        Input.FLastMask:=Mask;
       finally
         Input.FLock.Release;
       end;

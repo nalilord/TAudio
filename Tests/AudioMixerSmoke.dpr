@@ -463,6 +463,31 @@ begin
   end;
 end;
 
+procedure TestBusSends;
+var
+  M: TAudioMixer;
+  Input: TAudioMixerInput;
+begin
+  M:=TAudioMixer.Create(Fs, 2, 3, 1000);
+  try
+    Input:=M.AddInput('Sends');
+    Input.BusMask:=4;
+    Input.SetBusSends(3, [0.5, 2.0]);
+    WriteConst(Input, 0, 480, 0.25);
+    M.Mix(0, 480);
+    Check(Near(BusSample(M, 0, 0, 0), 0.125, 1E-6) AND Near(BusSample(M, 1, 0, 1), 0.5, 1E-6)
+      AND Near(BusSample(M, 2, 0, 0), 0.25, 1E-6), 'Independent send gains preserve the monitor bus');
+    Input.SetBusSends(3, [1.0, 2.0]);
+    WriteConst(Input, 480, 480, 0.25);
+    M.Mix(480, 480);
+    Check(Near(BusSample(M, 0, 0, 0), 0.125, 0.001) AND Near(BusSample(M, 0, 239, 1), 0.1875, 0.001)
+      AND Near(BusSample(M, 0, 479, 1), 0.25, 1E-6) AND Near(BusSample(M, 2, 0, 0), 0.25, 1E-6),
+      'Trim changes ramp across one block without fading the monitor');
+  finally
+    M.Free;
+  end;
+end;
+
 procedure TestReset;
 var
   Fresh, Used: TAudioMixer;
@@ -517,6 +542,7 @@ begin
     TestMixer;
     TestActiveGate;
     TestThreads;
+    TestBusSends;
     TestReset;
   except
     on E: Exception do
