@@ -127,7 +127,7 @@ type
     function Commit: HResult; stdcall;
   end;
   IMMDeviceCollection = interface(IUnknown)
-    ['{0BD7A1BE-7A1A-44DB-8397-C0A3B5A8A9B1}']
+    ['{0BD7A1BE-7A1A-44DB-8397-CC5392387B5E}']
     function GetCount(out Count: UINT): HResult; stdcall;
     function Item(Index: UINT; out Device: IMMDevice): HResult; stdcall;
   end;
@@ -137,6 +137,10 @@ type
     function GetMasterVolume(out Level: Single): HResult; stdcall;
     function SetMute(Muted: BOOL; Context: PGUID): HResult; stdcall;
     function GetMute(out Muted: BOOL): HResult; stdcall;
+  end;
+  IAudioMeterInformation = interface(IUnknown)
+    ['{C02216F6-8C67-4B5B-9D00-D008E73E0064}']
+    function GetPeakValue(out Peak: Single): HResult; stdcall;
   end;
   IAudioEndpointVolume = interface(IUnknown)
     ['{5CDF2C82-841E-4546-9722-0CF74078229A}']
@@ -153,9 +157,15 @@ type
     function GetChannelVolumeLevelScalar(Channel: UINT; out Level: Single): HResult; stdcall;
     function SetMute(Muted: BOOL; Context: PGUID): HResult; stdcall;
     function GetMute(out Muted: BOOL): HResult; stdcall;
+    function GetVolumeStepInfo(out Step, Count: UINT): HResult; stdcall;
+    function VolumeStepUp(Context: PGUID): HResult; stdcall;
+    function VolumeStepDown(Context: PGUID): HResult; stdcall;
+    function QueryHardwareSupport(out Mask: DWORD): HResult; stdcall;
+    function GetVolumeRange(out MinDb, MaxDb, StepDb: Single): HResult; stdcall;
   end;
 
 const
+  IID_IAudioMeterInformation: TGUID = '{C02216F6-8C67-4B5B-9D00-D008E73E0064}';
   IID_ISimpleAudioVolume: TGUID = '{87CE5498-68D6-44E5-9215-6DA47EF883D8}';
   IID_IAudioEndpointVolume: TGUID = '{5CDF2C82-841E-4546-9722-0CF74078229A}';
   KSDATAFORMAT_SUBTYPE_PCM: TGUID = '{00000001-0000-0010-8000-00AA00389B71}';

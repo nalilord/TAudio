@@ -61,7 +61,11 @@ type
     FFirstPacket: Boolean;
     FSilence: TBytes;
     FDeviceName: string;
+  protected
+    function ActivateCapture(out Format: PWaveFormatEx): IAudioClient; virtual;
+    procedure CheckSource; virtual;
     procedure CheckHR(HR: HResult; const Action: string);
+  private
     procedure AdoptWaveFormat(Format: PWaveFormatEx);
     procedure OpenKeepAlive(Format: PWaveFormatEx);
     procedure FeedKeepAlive;
@@ -185,6 +189,29 @@ begin
   end;
 end;
 
+procedure TAudioInputWASAPI.CheckSource;
+begin
+end;
+
+function TAudioInputWASAPI.ActivateCapture(out Format: PWaveFormatEx): IAudioClient;
+var
+  Unknown: IUnknown;
+begin
+  CheckHR(CoCreateInstance(CLSID_MMDeviceEnumerator, nil, CLSCTX_ALL, IID_IMMDeviceEnumerator, FEnumerator),
+    'CoCreateInstance(MMDeviceEnumerator)');
+  if FDeviceId <> '' then
+    CheckHR(FEnumerator.GetDevice(PWideChar(WideString(FDeviceId)), FDevice), 'GetDevice')
+  else if FLoopback then
+    CheckHR(FEnumerator.GetDefaultAudioEndpoint(eRender, eMultimedia, FDevice), 'GetDefaultAudioEndpoint(render)')
+  else
+    CheckHR(FEnumerator.GetDefaultAudioEndpoint(eCapture, eMultimedia, FDevice), 'GetDefaultAudioEndpoint(capture)');
+  FDeviceName:=AudioDeviceProperty(FDevice, '{A45C254E-DF1C-4EFD-8020-67D146A850E0}', 14);
+  CheckHR(FDevice.Activate(IID_IAudioClient, CLSCTX_ALL, nil, Unknown), 'Activate(IAudioClient)');
+  Result:=Unknown AS IAudioClient;
+  Unknown:=nil;
+  CheckHR(Result.GetMixFormat(Format), 'GetMixFormat');
+end;
+
 procedure TAudioInputWASAPI.Open;
 var
   CoResult: HResult;
@@ -195,25 +222,14 @@ var
   Duration: Int64;
 begin
   Close;
+  FLastError:='';
   MixFormat:=nil;
   try
     CoResult:=CoInitializeEx(nil, COINIT_MULTITHREADED);
     FCoInitialized:=(CoResult = S_OK) OR (CoResult = S_FALSE);
     if NOT FCoInitialized AND (CoResult <> RPC_E_CHANGED_MODE) then
       CheckHR(CoResult, 'CoInitializeEx');
-    CheckHR(CoCreateInstance(CLSID_MMDeviceEnumerator, nil, CLSCTX_ALL, IID_IMMDeviceEnumerator, FEnumerator),
-      'CoCreateInstance(MMDeviceEnumerator)');
-    if FDeviceId <> '' then
-      CheckHR(FEnumerator.GetDevice(PWideChar(WideString(FDeviceId)), FDevice), 'GetDevice')
-    else if FLoopback then
-      CheckHR(FEnumerator.GetDefaultAudioEndpoint(eRender, eMultimedia, FDevice), 'GetDefaultAudioEndpoint(render)')
-    else
-      CheckHR(FEnumerator.GetDefaultAudioEndpoint(eCapture, eMultimedia, FDevice), 'GetDefaultAudioEndpoint(capture)');
-    FDeviceName:=AudioDeviceProperty(FDevice, '{A45C254E-DF1C-4EFD-8020-67D146A850E0}', 14);
-    CheckHR(FDevice.Activate(IID_IAudioClient, CLSCTX_ALL, nil, Unknown), 'Activate(IAudioClient)');
-    FAudioClient:=Unknown AS IAudioClient;
-    Unknown:=nil;
-    CheckHR(FAudioClient.GetMixFormat(MixFormat), 'GetMixFormat');
+    FAudioClient:=ActivateCapture(MixFormat);
     AdoptWaveFormat(MixFormat);
 
     Duration:=Int64(FBufferMs) * 10000;
@@ -224,6 +240,7 @@ begin
     FEventDriven:=Succeeded(HR);
     if NOT FEventDriven then
     begin
+      if FDevice = nil then CheckHR(HR, 'Initialize(process loopback)');
       // Older systems reject event callbacks for loopback: use a fresh client and poll.
       FAudioClient:=nil;
       CheckHR(FDevice.Activate(IID_IAudioClient, CLSCTX_ALL, nil, Unknown), 'Activate(IAudioClient)');
@@ -398,6 +415,7 @@ begin
     FEvent.WaitFor(Wait);
     if FStopping then
       Break;
+    CheckSource;
     FeedKeepAlive;
     Drain;
   end;

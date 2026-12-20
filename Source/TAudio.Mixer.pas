@@ -174,6 +174,7 @@ type
     property ActiveGain: Double read GetActiveGain write SetActiveGain;
     // 0 = left only, 0.5 = centre, 1 = right only.
     property Balance: Double read GetBalance write SetBalance;
+    function BusGain(Bus: Integer): Double;
     // Change the first Length(AGains) sends together at a block boundary.
     // Other buses (for example a private monitor) keep their routing.
     procedure SetBusSends(AMask: Cardinal; const AGains: array of Double);
@@ -409,6 +410,17 @@ begin
   FLock.Acquire;
   try
     FBalance:=EnsureRange(AValue, 0, 1);
+  finally
+    FLock.Release;
+  end;
+end;
+
+function TAudioMixerInput.BusGain(Bus: Integer): Double;
+begin
+  if (Bus < 0) or (Bus >= FMixer.BusCount) then raise ERangeError.Create('Bus');
+  FLock.Acquire;
+  try
+    Result:=FBusGain[Bus];
   finally
     FLock.Release;
   end;

@@ -1,12 +1,40 @@
 # TAudio
 
-Reusable PCM audio output for Delphi applications. TAudio provides WaveOut and
-WASAPI backends with device selection, hardware timing, volume control, buffering
-and cancellation. The base types are platform neutral; the native backends use
-Windows system APIs and require no additional runtime DLLs.
+PCM capture, processing, mixing, recording and playback for Delphi applications.
+Use WaveOut or WASAPI for playback, WASAPI for microphone and loopback capture,
+and the Windows control units for devices, application sessions and media players.
+The mixer, filters and recorders are portable. Native backends use Windows system
+APIs and require no additional runtime DLLs.
 
 Add `Source` to your unit search path and rebuild all dependent units. This is a
 source library; it does not require a component package or a particular UI toolkit.
+
+## Record an application
+
+From WSL with Delphi installed, build the session picker and capture example.
+
+```bash
+./build.sh Examples/ListSessions.dpr Win64
+./build.sh Examples/CaptureApplication.dpr Win64
+./Bin/win64/ListSessions.exe
+```
+
+Choose the root PID of a running player or use its executable name. For example,
+to capture 30 seconds from a running VLC instance, run one of these commands.
+
+```bash
+./Bin/win64/CaptureApplication.exe vlc.exe 30 player.wav
+./Bin/win64/CaptureApplication.exe vlc.exe 30 combined.wav --mic
+```
+
+The second command also records the default microphone. It writes the stereo mix,
+`combined.app.wav` and `combined.mic.wav`. The two sources sum at unity gain.
+The example refuses existing output paths. **`--exclude` records all other
+system playback** across devices, including sound from unrelated applications.
+Process loopback requires Windows build 20348 or later.
+
+See the [desktop audio guide](DESKTOP_AUDIO.md) for the API, monitoring,
+recovery, controller examples, thread ownership and verification steps.
 
 ## Units
 
@@ -25,6 +53,15 @@ source library; it does not require a component package or a particular UI toolk
 | `TAudio.Mixer` | Timestamp-driven mixer: inputs written at absolute frames, gain/mute/balance, bus masks (tracks), counted gaps and late data |
 | `TAudio.Meter` | Peak, RMS and EBU R128 loudness (momentary, short-term, gated integrated) on BS.1770 K-weighting |
 | `TAudio.Dynamics` | Gain, compressor (soft knee, sidechain) and look-ahead true-peak limiter; filters for mixer inputs or standalone |
+| `TAudio.Input.Process` | Include or exclude a process tree using the regular input packet contract |
+| `TAudio.Session` | Enumerate render sessions, inspect levels, control volume/mute and track changes |
+| `TAudio.Endpoint`, `TAudio.DeviceInfo`, `TAudio.DeviceMonitor` | Endpoint controls by name or ID, formats, roles, hardware capabilities and device notifications |
+| `TAudio.Recovery`, `TAudio.Monitor` | Reopen sources, follow defaults, convert PCM and write clock-aligned mixer input |
+| `TAudio.MediaSession`, `TAudio.MediaPublisher`, `TAudio.WinRT` | Read and control media players, publish metadata and receive media buttons |
+| `TAudio.Policy` | Optional undocumented Windows endpoint and per-application routing policy |
+| `TAudio.Recorder`, `TAudio.ReplayBuffer` | Float32 WAV/RF64, split and sound-triggered files, rolling replay |
+| `TAudio.Router`, `TAudio.Scene`, `TAudio.Midi` | Bus destinations, mixer settings and WinMM MIDI control changes |
+| `TAudio.Gate`, `TAudio.Equalizer`, `TAudio.Silence`, `TAudio.Spectrum` | Linked gate/expander, biquads, sound detection and FFT analysis |
 
 ## Capturing and clock drift
 
@@ -195,7 +232,7 @@ From WSL with a licensed Delphi installation:
 
 `BDS_DIR` selects the RAD Studio installation using a WSL path. Otherwise,
 `BDS_VERSION` selects a version under the standard Windows installation directory
-(default `23.0`). `DCC32`, `DCC64`, `DELPHI_LIB_WIN32` and `DELPHI_LIB_WIN64` can
+(default `23.0`, falling back to `37.0` when only the newer installation is present). `DCC32`, `DCC64`, `DELPHI_LIB_WIN32` and `DELPHI_LIB_WIN64` can
 override individual compiler/library paths. Outputs go to ignored `Bin/` folders.
 IDE builds only need `Source` on the unit search path.
 
@@ -210,8 +247,9 @@ avoids endpoint-volume changes and checks:
 The output backends have been exercised with Delphi Win32 and Win64. The base
 units also compile with FPC on Linux; native Windows/FPC execution, mobile audio
 and every possible device/driver combination are not qualified by these tests.
-WASAPI currently uses shared mode and polling, without an event-driven render loop
-or automatic device-switch recovery.
+WASAPI rendering uses shared mode and polling. Input capture can use events.
+`TAudioRecovery` adds opt-in capture recovery. Output device switches still need
+to be handled by the owner of the output.
 
 ## Licensing
 
