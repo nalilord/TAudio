@@ -141,6 +141,9 @@ begin
   MaxSeekUs:=Time.MaxSeekTime.Duration div 10;
   FPosition:=Time.Position.Duration div 10;
   FTimestamp:=Time.LastUpdatedTime.UniversalTime;
+  // Some playing sessions publish an empty timeline. Anchoring it on each
+  // poll would invent an elapsed time that repeatedly resets to zero.
+  if (FTimestamp=0) and (DurationUs=0) and (FPosition=StartUs) then Exit;
   FAnchor:=AudioMonotonicUs;
   GetSystemTimeAsFileTime(Now);
   if (FTimestamp > 0) and (Int64(Now) > FTimestamp) then
